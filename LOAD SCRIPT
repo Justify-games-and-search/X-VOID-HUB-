@@ -4,13 +4,14 @@ local TS = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
 
 local rgb = Color3.fromRGB
-local BG, SIDE, CARD, CARD2 = rgb(7,4,16), rgb(14,9,28), rgb(21,17,34), rgb(29,23,48)
-local PURPLE, PURPLE2, WHITE, GREY = rgb(125,20,255), rgb(75,5,185), rgb(240,238,250), rgb(150,144,180)
+local BG, SIDE, CARD, CARD2 = rgb(7,4,16), rgb(14,9,28), rgb(21,17,34), rgb(31,24,54)
+local PURPLE, PURPLE2, WHITE, GREY = rgb(138,43,255), rgb(75,5,185), rgb(244,242,255), rgb(156,150,188)
 local GREEN, RED = rgb(55,220,130), rgb(235,75,95)
 local ITALIC = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
-local LOGO = '<font color="#7D14FF">X</font>-VOID'
+local LOGO = '<font color="#8A2BFF">X</font>-VOID'
 
 local function new(class, props, parent)
 	local o = Instance.new(class)
@@ -23,6 +24,9 @@ local function new(class, props, parent)
 	return o
 end
 local function round(o, r) new("UICorner", {CornerRadius = UDim.new(0, r or 12)}, o) return o end
+local function stroke(o, color, thickness, alpha)
+	return new("UIStroke", {Color = color or PURPLE2, Thickness = thickness or 1.5, Transparency = alpha or 0}, o)
+end
 local function frame(p, x, y, w, h, color, r)
 	return round(new("Frame", {Position = UDim2.fromOffset(x,y), Size = UDim2.fromOffset(w,h), BackgroundColor3 = color, BorderSizePixel = 0}, p), r)
 end
@@ -35,7 +39,7 @@ local function button(p, str, x, y, w, h, color, r)
 	return round(new("TextButton", {Text = str, Position = UDim2.fromOffset(x,y), Size = UDim2.fromOffset(w,h), BackgroundColor3 = color or CARD,
 		BackgroundTransparency = color and 0 or 1, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 20, TextColor3 = WHITE}, p), r)
 end
-local function gradient(o, a, b) new("UIGradient", {Color = ColorSequence.new(a, b), Rotation = 45}, o) end
+local function gradient(o, a, b, rot) new("UIGradient", {Color = ColorSequence.new(a, b), Rotation = rot or 45}, o) end
 local function tween(o, t, props, style)
 	local tw = TS:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quint), props)
 	tw:Play()
@@ -55,42 +59,61 @@ local playerGui = localPlayer:WaitForChild("PlayerGui")
 local old = playerGui:FindFirstChild("XVoid")
 if old then old:Destroy() end
 local gui = new("ScreenGui", {Name = "XVoid", ResetOnSpawn = false, DisplayOrder = 100}, playerGui)
-local view = workspace.CurrentCamera.ViewportSize
+local cam = workspace.CurrentCamera
+local view = cam and cam.ViewportSize or Vector2.new(1280, 720)
+local isMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled
 local fit = math.clamp(math.min(view.X / 1520, view.Y / 900), 0.35, 1.05)
 
--- Système audio (démarrage + clics)
+-- Système audio fiable (préchargé + repli sur gui)
 local soundEnabled = true
 local SOUNDS = {
-	intro = "rbxassetid://9118823101",
-	open = "rbxassetid://6895079853",
-	click = "rbxassetid://6042053626",
-	toggle = "rbxassetid://9083627113",
+	intro = {"rbxassetid://9083627113", "rbxassetid://9118823101", "rbxassetid://6895079853"},
+	open = {"rbxassetid://6895079853", "rbxassetid://9083627113"},
+	click = {"rbxassetid://9083627113", "rbxassetid://6042053626"},
+	toggle = {"rbxassetid://9083627113", "rbxassetid://6895079853"},
 }
+local soundPool = {}
+task.spawn(function()
+	local toPreload = {}
+	for kind, list in pairs(SOUNDS) do
+		local s = Instance.new("Sound")
+		s.Name = "XVoid_" .. kind
+		s.SoundId = list[1]
+		s.Volume = 0.5
+		s.Parent = gui
+		soundPool[kind] = s
+		table.insert(toPreload, s)
+	end
+	pcall(function() ContentProvider:PreloadAsync(toPreload) end)
+end)
+
 local function playSound(kind, pitch, vol)
 	if not soundEnabled then return end
-	local id = SOUNDS[kind]
-	if not id then return end
+	local list = SOUNDS[kind]
+	if not list then return end
 	pcall(function()
-		local s = Instance.new("Sound")
-		s.SoundId = id
+		local base = soundPool[kind]
+		local s = base and base:Clone() or Instance.new("Sound")
+		s.SoundId = list[1]
 		s.PlaybackSpeed = pitch or 1
-		s.Volume = vol or 0.45
-		s.Parent = SoundService
+		s.Volume = vol or 0.5
+		s.Parent = gui
 		s:Play()
 		s.Ended:Connect(function() s:Destroy() end)
-		task.delay(4, function() if s.Parent then s:Destroy() end end)
+		task.delay(3, function() if s.Parent then s:Destroy() end end)
 	end)
 end
 
-local function hookClickSound(btn)
+local function hookClickSound(btn, kind, pitch, vol)
 	if not btn or btn:GetAttribute("XVoidSoundHooked") then return end
 	btn:SetAttribute("XVoidSoundHooked", true)
-	btn.Activated:Connect(function()
-		playSound("click", 1 + (math.random(-6, 6) * 0.01), 0.35)
+	local ev = UIS.TouchEnabled and btn.MouseButton1Down or btn.Activated
+	ev:Connect(function()
+		playSound(kind or "click", pitch or (1 + (math.random(-4, 4) * 0.01)), vol or 0.45)
 	end)
 end
 
--- Helper image fiable (avatar & icônes de jeux)
+-- Helper image fiable (avatar & icônes de jeux sans blocage HTTP)
 local function setAvatar(img, userId, isBust)
 	local tType = isBust and "AvatarBust" or "AvatarHeadShot"
 	local sz = isBust and 420 or 150
@@ -105,62 +128,79 @@ local function setAvatar(img, userId, isBust)
 end
 
 local function loadIcon(img, placeId, universeId)
+	local candidates = {}
 	if universeId then
-		img.Image = "rbxthumb://type=GameIcon&id=" .. tostring(universeId) .. "&w=512&h=512"
-	else
-		img.Image = "rbxthumb://type=Asset&id=" .. tostring(placeId) .. "&w=420&h=420"
+		table.insert(candidates, "rbxthumb://type=GameIcon&id=" .. tostring(universeId) .. "&w=512&h=512")
+		table.insert(candidates, "rbxthumb://type=GameIcon&id=" .. tostring(universeId) .. "&w=256&h=256")
 	end
+	table.insert(candidates, "rbxthumb://type=Asset&id=" .. tostring(placeId) .. "&w=420&h=420")
+	img.Image = candidates[1]
 	task.spawn(function()
-		local ok, res = pcall(function()
-			return game:HttpGet("https://apis.roblox.com/universes/v1/places/" .. placeId .. "/universe")
-		end)
-		local id = ok and res and res:match('"universeId":(%d+)')
-		if id and img.Parent then img.Image = "rbxthumb://type=GameIcon&id=" .. id .. "&w=512&h=512" end
+		task.wait(1.2)
+		if not img.Parent then return end
+		if not img.IsLoaded and candidates[2] then
+			img.Image = candidates[2]
+			task.wait(1.2)
+		end
+		if img.Parent and not img.IsLoaded and candidates[#candidates] then
+			img.Image = candidates[#candidates]
+		end
 	end)
 end
 
 -- Fenêtre (1670 x 940)
 local main = frame(gui, 0, 0, 1670, 940, BG, 24)
 main.AnchorPoint, main.Position, main.Visible, main.Active = Vector2.new(0.5,0.5), UDim2.fromScale(0.5,0.5), false, true
-new("UIStroke", {Color = PURPLE2, Thickness = 2}, main)
+local mainStroke = stroke(main, PURPLE, 2.2, 0.15)
+gradient(mainStroke, PURPLE, PURPLE2, 135)
 local scale = new("UIScale", {Scale = fit}, main)
 
 local side = frame(main, 0, 0, 248, 940, SIDE, 24)
+stroke(side, PURPLE2, 1, 0.65)
 logo(side, 124, 108, 66)
 label(side, LOGO, 0, 155, 248, 50, 38, WHITE, true).FontFace = ITALIC
 
 local header = frame(main, 248, 0, 1422, 310, BG)
 header.BackgroundTransparency, header.Active = 1, true
-bar(main, 1400, 70, 22, 150, 45, PURPLE, 0.4)
-bar(main, 1110, 235, 50, 170, 45, PURPLE)
-bar(main, 1590, 245, 40, 140, 45, PURPLE, 0.3)
+bar(main, 1400, 70, 22, 150, 45, PURPLE, 0.42)
+bar(main, 1110, 235, 50, 170, 45, PURPLE, 0.12)
+bar(main, 1590, 245, 40, 140, 45, PURPLE, 0.35)
 
 local search = frame(main, 283, 33, 967, 63, CARD, 16)
+stroke(search, PURPLE2, 1.2, 0.5)
 local lens = frame(search, 25, 19, 19, 19, CARD, 10)
-new("UIStroke", {Color = WHITE, Thickness = 3}, lens)
+stroke(lens, WHITE, 3, 0)
 bar(search, 46, 41, 4, 13, -45, WHITE)
-local box = new("TextBox", {Position = UDim2.fromOffset(82,0), Size = UDim2.fromOffset(860,63), BackgroundTransparency = 1,
+local box = new("TextBox", {Position = UDim2.fromOffset(82,0), Size = UDim2.fromOffset(820,63), BackgroundTransparency = 1,
 	Text = "", PlaceholderText = "Search for games...", PlaceholderColor3 = GREY, TextColor3 = WHITE,
 	Font = Enum.Font.Gotham, TextSize = 21, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, search)
+local clearSearch = button(search, "✕", 912, 14, 38, 35, CARD2, 10)
+clearSearch.TextSize = 16
+clearSearch.Visible = false
+clearSearch.Activated:Connect(function() box.Text = "" end)
+
 label(main, LOGO, 312, 155, 600, 90, 80).FontFace = ITALIC
-label(main, "Roblox Script Hub", 312, 240, 400, 34, 26, GREY)
+label(main, "Roblox Script Hub  •  v1.5", 312, 240, 450, 34, 25, GREY)
 
 -- Bloc Statut + Profil Joueur dans le menu latéral
 local status = frame(side, 16, 772, 216, 108, CARD, 14)
-new("UIStroke", {Color = PURPLE2, Thickness = 1.5}, status)
+stroke(status, PURPLE2, 1.5, 0.25)
 local avatar = round(new("ImageLabel", {
 	Position = UDim2.fromOffset(12, 14), Size = UDim2.fromOffset(52, 52),
 	BackgroundColor3 = CARD2, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Crop
 }, status), 26)
+stroke(avatar, PURPLE, 1.5, 0.2)
 setAvatar(avatar, localPlayer.UserId, false)
-frame(avatar, 36, 36, 15, 15, GREEN, 8)
+local onlineDot = frame(avatar, 36, 36, 15, 15, GREEN, 8)
+stroke(onlineDot, CARD, 2, 0)
 label(status, localPlayer.DisplayName, 74, 10, 136, 24, 18, WHITE)
 label(status, "@" .. localPlayer.Name, 74, 34, 136, 20, 14, GREY)
 label(status, "Status : Online", 74, 56, 136, 20, 15, GREEN)
 label(status, "ID " .. tostring(localPlayer.UserId), 12, 78, 192, 22, 14, GREY)
-label(side, "X-VOID v1.3", 0, 893, 248, 28, 18, GREY, true)
+label(side, "X-VOID v1.5  •  RightShift", 0, 893, 248, 28, 16, GREY, true)
 
 local footer = frame(main, 283, 850, 1367, 64, CARD, 16)
+stroke(footer, PURPLE2, 1.2, 0.5)
 bar(footer, 49, 24, 9, 30, 35, PURPLE)
 bar(footer, 39, 40, 9, 30, 35, PURPLE)
 local info = label(footer, "Ready to execute!", 90, 0, 900, 64, 21)
@@ -176,12 +216,12 @@ seeAll.TextColor3 = PURPLE
 
 local VERIFIED = " " .. utf8.char(0xE000)
 local games = {
-	{"Blox Fruits", 2753915549, 994732206, "Explore les mers, trouve des fruits et monte en niveau."},
-	{"BedWars", 6872265039, 2619619496, "Protège ton lit et détruis ceux des autres équipes."},
-	{"Brookhaven RP", 4924922222, 1686885941, "Jeu de rôle : maisons, véhicules et vie en ville."},
-	{"DOORS", 6516141723, 2440500124, "Avance de porte en porte et survis aux monstres."},
-	{"Pet Simulator X", 6284583030, 2316994223, "Collectionne des animaux et ramasse des pièces."},
-	{"Murder Mystery 2", 142823291, 66654135, "Innocent, shérif ou meurtrier : à toi de survivre."},
+	{"Blox Fruits", 2753915549, 994732206, "Explore les mers, trouve des fruits et monte en niveau.", "-- Hub: Blox Fruits\n-- Profil: Auto-Farm & Sea"},
+	{"BedWars", 6872265039, 2619619496, "Protège ton lit et détruis ceux des autres équipes.", "-- Hub: BedWars\n-- Profil: Bridge & Aura"},
+	{"Brookhaven RP", 4924922222, 1686885941, "Jeu de rôle : maisons, véhicules et vie en ville.", "-- Hub: Brookhaven\n-- Profil: RP Tools"},
+	{"DOORS", 6516141723, 2440500124, "Avance de porte en porte et survis aux monstres.", "-- Hub: DOORS\n-- Profil: ESP & Fullbright"},
+	{"Pet Simulator X", 6284583030, 2316994223, "Collectionne des animaux et ramasse des pièces.", "-- Hub: Pet Sim X\n-- Profil: Coins & Egg"},
+	{"Murder Mystery 2", 142823291, 66654135, "Innocent, shérif ou meurtrier : à toi de survivre.", "-- Hub: MM2\n-- Profil: Roles & Speed"},
 }
 local function picture(p, x, y, w, h)
 	return round(new("ImageLabel", {Position = UDim2.fromOffset(x,y), Size = UDim2.fromOffset(w,h), BackgroundColor3 = CARD2,
@@ -189,44 +229,56 @@ local function picture(p, x, y, w, h)
 end
 
 local welcome = frame(home, 1327, 325, 325, 492, CARD, 18)
+stroke(welcome, PURPLE2, 1.4, 0.35)
 logo(welcome, 162, 115, 90)
 label(welcome, "Welcome to", 0, 202, 325, 30, 21, WHITE, true)
 label(welcome, LOGO, 0, 232, 325, 46, 38, WHITE, true).FontFace = ITALIC
 label(welcome, "Execute scripts and\nexplore the best games.", 0, 298, 325, 60, 19, GREY, true)
 
 local details = frame(home, 1327, 325, 325, 492, CARD, 18)
+stroke(details, PURPLE, 1.5, 0.25)
 details.Visible = false
 local dImage = picture(details, 20, 18, 285, 150)
+stroke(dImage, PURPLE2, 1, 0.5)
 local dName = label(details, "", 20, 178, 285, 30, 22)
 local dDesc = label(details, "", 20, 212, 285, 55, 17, GREY)
 dDesc.TextWrapped = true
 local codeBox = frame(details, 20, 276, 285, 110, BG, 10)
+stroke(codeBox, PURPLE2, 1, 0.55)
 local code = label(codeBox, "-- Script prêt à exécuter", 12, 10, 260, 90, 16, GREY)
 code.Font, code.RichText, code.TextYAlignment = Enum.Font.Code, false, Enum.TextYAlignment.Top
 
 local function executeButton(p, y)
 	local b = button(p, "", 28, y, 270, 66, PURPLE, 16)
-	gradient(b, WHITE, rgb(170,140,230))
+	gradient(b, WHITE, rgb(170,140,230), 45)
 	label(b, "Execute", 0, 0, 270, 66, 22, WHITE, true)
-	b.Activated:Connect(function() info.Text = "Sélectionne un script dans l'onglet Scripts." end)
+	b.Activated:Connect(function() info.Text = "Sélectionne un module dans l'onglet Scripts." end)
 end
 executeButton(welcome, 387)
 executeButton(details, 405)
 
 local cards, favorites, selected = {}, {}, nil
 local star = button(details, "☆", 250, 24, 50, 46, SIDE, 12)
+stroke(star, PURPLE2, 1.2, 0.4)
 star.TextSize = 32
 for i, g in ipairs(games) do
 	local card = button(home, "", 283 + ((i-1) % 3) * 343, 392 + math.floor((i-1) / 3) * 225, 318, 200, CARD, 16)
-	loadIcon(picture(card, 0, 0, 318, 135), g[2], g[3])
+	local cStroke = stroke(card, PURPLE2, 1.2, 0.55)
+	local pic = picture(card, 0, 0, 318, 135)
+	label(pic, g[1], 12, 98, 294, 28, 15, WHITE)
+	loadIcon(pic, g[2], g[3])
 	label(card, g[1] .. VERIFIED, 18, 150, 245, 34, 20)
-	local arrow = frame(card, 264, 147, 40, 40, rgb(45,38,70), 20)
+	local arrow = frame(card, 264, 147, 40, 40, CARD2, 20)
+	stroke(arrow, PURPLE, 1, 0.5)
 	label(arrow, ">", 0, 0, 40, 40, 22, WHITE, true)
+	card.MouseEnter:Connect(function() tween(cStroke, 0.15, {Color = PURPLE, Transparency = 0.1}) end)
+	card.MouseLeave:Connect(function() tween(cStroke, 0.15, {Color = PURPLE2, Transparency = 0.55}) end)
 	card.Activated:Connect(function()
 		welcome.Visible, details.Visible = false, true
 		selected = g[1]
 		star.Text = favorites[selected] and "★" or "☆"
 		dName.Text, dDesc.Text = g[1] .. VERIFIED, g[4]
+		code.Text = g[5]
 		loadIcon(dImage, g[2], g[3])
 		info.Text = g[1] .. " sélectionné."
 	end)
@@ -234,6 +286,7 @@ for i, g in ipairs(games) do
 end
 
 local empty = frame(main, 283, 335, 1367, 482, CARD, 18)
+stroke(empty, PURPLE2, 1.4, 0.4)
 empty.Visible = false
 
 -- Menu latéral
@@ -259,7 +312,7 @@ local function icon(p, name)
 		label(p, "i", 22, 20, 28, 28, 22, SIDE, true)
 	end
 end
-local navs, pages = {}, {}
+local navs, navStrokes, pages = {}, {}, {}
 for _, n in ipairs({"Scripts", "Settings", "About"}) do
 	pages[n] = frame(empty, 0, 0, 1367, 482, CARD, 18)
 	frame(pages[n], 28, 22, 8, 32, PURPLE, 4)
@@ -290,7 +343,7 @@ local function draggable(handle, target, onTap)
 	end))
 end
 
--- === Features locales + Mini-GUI Fly flottant ===
+-- === Features locales + Mini-GUI Fly compact (mobile-friendly) ===
 local flyEnabled, flySpeed, flyUp, flyDown = false, 60, false, false
 local noclipEnabled, fullbrightEnabled = false, false
 local flyConn, noclipConn, flyBV, flyBG
@@ -301,24 +354,27 @@ local function getHumanoidAndRoot()
 	return char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
 end
 
--- Mini-GUI Fly flottant
-local flyGui = frame(gui, 0, 0, 260, 178, SIDE, 18)
-flyGui.Position = UDim2.new(1, -280, 0.5, -89)
+local flyGui = frame(gui, 0, 0, 196, 134, SIDE, 14)
+flyGui.Position = isMobile and UDim2.new(1, -158, 0.22, 0) or UDim2.new(1, -220, 0.5, -67)
 flyGui.Visible, flyGui.Active = false, true
-new("UIStroke", {Color = PURPLE, Thickness = 2}, flyGui)
-local flyTitleBar = frame(flyGui, 0, 0, 260, 40, CARD, 18)
-label(flyTitleBar, '<font color="#7D14FF">FLY</font> CONTROL', 14, 0, 190, 40, 17, WHITE).FontFace = ITALIC
-local flyClose = button(flyTitleBar, "✕", 220, 4, 34, 32, CARD2, 10)
-flyClose.TextSize = 16
-local flyToggleBtn = button(flyGui, "FLY : OFF", 14, 52, 232, 40, RED, 12)
-flyToggleBtn.TextSize = 18
-local flySpdLabel = label(flyGui, "Speed : 60", 62, 100, 136, 30, 17, WHITE, true)
-local flyMinus = button(flyGui, "−", 14, 98, 42, 34, CARD2, 10)
-local flyPlus = button(flyGui, "+", 204, 98, 42, 34, CARD2, 10)
-local flyUpBtn = button(flyGui, "▲ Up", 14, 138, 112, 30, PURPLE2, 10)
-flyUpBtn.TextSize = 15
-local flyDownBtn = button(flyGui, "▼ Down", 134, 138, 112, 30, PURPLE2, 10)
-flyDownBtn.TextSize = 15
+stroke(flyGui, PURPLE, 1.5, 0.15)
+local flyScale = new("UIScale", {Scale = isMobile and 0.72 or 0.95}, flyGui)
+
+local flyTitleBar = frame(flyGui, 0, 0, 196, 30, CARD, 14)
+label(flyTitleBar, '<font color="#8A2BFF">FLY</font>', 10, 0, 140, 30, 14, WHITE).FontFace = ITALIC
+local flyClose = button(flyTitleBar, "✕", 164, 4, 26, 22, CARD2, 7)
+flyClose.TextSize = 13
+local flyToggleBtn = button(flyGui, "OFF", 10, 36, 176, 30, RED, 9)
+flyToggleBtn.TextSize = 14
+local flySpdLabel = label(flyGui, "60", 48, 72, 100, 24, 13, WHITE, true)
+local flyMinus = button(flyGui, "−", 10, 72, 34, 24, CARD2, 7)
+flyMinus.TextSize = 14
+local flyPlus = button(flyGui, "+", 152, 72, 34, 24, CARD2, 7)
+flyPlus.TextSize = 14
+local flyUpBtn = button(flyGui, "▲", 10, 102, 84, 24, PURPLE2, 7)
+flyUpBtn.TextSize = 13
+local flyDownBtn = button(flyGui, "▼", 102, 102, 84, 24, PURPLE2, 7)
+flyDownBtn.TextSize = 13
 draggable(flyTitleBar, flyGui)
 
 local function bindHold(btn, setter)
@@ -334,7 +390,7 @@ local flyCardBadge
 local function updateFlyUI()
 	flyToggleBtn.Text = flyEnabled and "FLY : ON" or "FLY : OFF"
 	flyToggleBtn.BackgroundColor3 = flyEnabled and GREEN or RED
-	flySpdLabel.Text = "Speed : " .. tostring(flySpeed)
+	flySpdLabel.Text = tostring(flySpeed)
 	if flyCardBadge then
 		flyCardBadge.Text = flyEnabled and "ON" or "OFF"
 		flyCardBadge.BackgroundColor3 = flyEnabled and GREEN or CARD2
@@ -343,7 +399,7 @@ end
 
 local function setFly(state)
 	flyEnabled = state
-	playSound("toggle", state and 1.15 or 0.85, 0.5)
+	playSound("toggle", state and 1.15 or 0.85, 0.45)
 	local hum, root = getHumanoidAndRoot()
 	if flyConn then flyConn:Disconnect() flyConn = nil end
 	if flyBV then flyBV:Destroy() flyBV = nil end
@@ -365,20 +421,20 @@ local function setFly(state)
 		flyConn = RunService.RenderStepped:Connect(function()
 			local h, r = getHumanoidAndRoot()
 			if not flyEnabled or not h or not r or not flyBV or not flyBG then return end
-			local cam = workspace.CurrentCamera
+			local c = workspace.CurrentCamera
 			local move = h.MoveDirection
 			local dir = Vector3.zero
 			if move.Magnitude > 0 then
-				dir += cam.CFrame.LookVector * move:Dot(cam.CFrame.LookVector)
-				dir += cam.CFrame.RightVector * move:Dot(cam.CFrame.RightVector)
+				dir += c.CFrame.LookVector * move:Dot(c.CFrame.LookVector)
+				dir += c.CFrame.RightVector * move:Dot(c.CFrame.RightVector)
 			end
 			if UIS:IsKeyDown(Enum.KeyCode.Space) or flyUp then dir += Vector3.new(0, 1, 0) end
 			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or flyDown then dir -= Vector3.new(0, 1, 0) end
 			if dir.Magnitude > 0 then dir = dir.Unit end
 			flyBV.Velocity = dir * flySpeed
-			flyBG.CFrame = CFrame.lookAt(r.Position, r.Position + cam.CFrame.LookVector)
+			flyBG.CFrame = CFrame.lookAt(r.Position, r.Position + c.CFrame.LookVector)
 		end)
-		info.Text = "Fly activé (" .. tostring(flySpeed) .. ") — panneau Fly ouvert."
+		info.Text = "Fly activé (" .. tostring(flySpeed) .. ")."
 	else
 		if hum then hum.PlatformStand = false end
 		info.Text = "Fly désactivé."
@@ -444,9 +500,9 @@ local function respawnPlayer()
 	return false
 end
 
--- === Nouvelle grille Scripts (2 colonnes, grandes cartes) ===
+-- === Grille Scripts ===
 local scriptItems = {
-	{"Fly Control", "Ouvre le mini-GUI Fly (ON/OFF, vitesse, Up/Down).", function()
+	{"Fly Control", "Ouvre le mini-GUI Fly compact (ON/OFF, vitesse, ▲/▼).", function()
 		flyGui.Visible = true
 		setFly(not flyEnabled)
 		return flyEnabled
@@ -463,6 +519,7 @@ local scriptGrid = new("ScrollingFrame", {
 	Size = UDim2.fromOffset(1311, 386),
 	BackgroundTransparency = 1,
 	ScrollBarThickness = 6,
+	ScrollBarImageColor3 = PURPLE,
 	CanvasSize = UDim2.fromOffset(0, math.ceil(#scriptItems / 2) * 124)
 }, pages.Scripts)
 
@@ -470,12 +527,13 @@ for i, item in ipairs(scriptItems) do
 	local col = (i - 1) % 2
 	local rowIdx = math.floor((i - 1) / 2)
 	local card = frame(scriptGrid, col * 660, rowIdx * 124, 636, 108, BG, 16)
-	new("UIStroke", {Color = PURPLE2, Thickness = 1.5}, card)
+	stroke(card, PURPLE2, 1.4, 0.35)
 	frame(card, 0, 18, 6, 72, PURPLE, 3)
 	label(card, item[1], 24, 16, 420, 32, 24, WHITE)
 	local desc = label(card, item[2], 24, 52, 430, 42, 16, GREY)
 	desc.TextWrapped = true
 	local btn = button(card, "OFF", 482, 30, 130, 48, CARD2, 12)
+	stroke(btn, PURPLE2, 1, 0.45)
 	btn.TextSize = 19
 	if item[4] then flyCardBadge = btn end
 	btn.Activated:Connect(function()
@@ -492,6 +550,7 @@ end
 
 local function option(y, str, action)
 	local b = button(pages.Settings, str, 30, y, 500, 65, PURPLE2, 14)
+	stroke(b, PURPLE, 1.2, 0.4)
 	b.Activated:Connect(function() action(b) end)
 	return b
 end
@@ -507,11 +566,12 @@ option(405, "Sons : ON", function(btn)
 	btn.Text = soundEnabled and "Sons : ON" or "Sons : OFF"
 	info.Text = soundEnabled and "Sons activés." or "Sons coupés."
 end)
-label(pages.About, "X-VOID v1.3\nRoblox Script Hub\n\nProfil actif : " .. localPlayer.DisplayName .. " (@" .. localPlayer.Name .. ")\nTouche le mini logo pour ouvrir ou fermer le menu.", 30, 80, 1300, 220, 23, GREY)
+label(pages.About, "X-VOID v1.5\nRoblox Script Hub\n\nProfil actif : " .. localPlayer.DisplayName .. " (@" .. localPlayer.Name .. ")\nTouche le mini logo ou RightShift pour ouvrir / fermer le menu.", 30, 80, 1300, 220, 23, GREY)
 
 local current = "Home"
 local function refresh()
 	local query, index = box.Text:lower(), 0
+	clearSearch.Visible = #query > 0
 	for _, g in ipairs(games) do
 		local card = cards[g[1]]
 		card.Visible = g[1]:lower():find(query, 1, true) ~= nil and (current ~= "Favorites" or favorites[g[1]] == true)
@@ -524,7 +584,12 @@ local function refresh()
 end
 local function select(name)
 	current = name
-	for n, b in pairs(navs) do b.BackgroundTransparency = n == name and 0 or 1 end
+	for n, b in pairs(navs) do
+		local active = n == name
+		b.BackgroundTransparency = active and 0 or 1
+		local st = navStrokes[n]
+		if st then st.Transparency = active and 0.25 or 1 end
+	end
 	for n, page in pairs(pages) do page.Visible = n == name end
 	empty.Visible = pages[name] ~= nil
 	home.Visible = pages[name] == nil
@@ -538,6 +603,7 @@ end)
 
 for i, name in ipairs(tabs) do
 	local b = button(side, "", 25, 263 + (i-1) * 73, 198, 68, PURPLE2, 14)
+	navStrokes[name] = stroke(b, PURPLE, 1.5, 1)
 	icon(b, name)
 	label(b, name, 78, 0, 115, 68, 20)
 	b.Activated:Connect(function() select(name) end)
@@ -552,22 +618,28 @@ end)
 -- Mini logo + ouverture / fermeture
 local mini = button(gui, "", 0, 0, 58, 58, SIDE, 16)
 mini.Position, mini.Visible = UDim2.new(0, 14, 0.3, 0), false
-new("UIStroke", {Color = PURPLE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, mini)
+stroke(mini, PURPLE, 2, 0.1)
 logo(mini, 29, 29, 32)
 
 local opened = false
 local function setOpen(state)
 	opened = state
 	if state then
-		playSound("open", 1.05, 0.5)
+		playSound("open", 1.05, 0.45)
 		main.Visible, scale.Scale = true, fit * 0.7
 		tween(scale, 0.35, {Scale = fit}, Enum.EasingStyle.Back)
 	else
-		playSound("open", 0.85, 0.4)
+		playSound("open", 0.85, 0.38)
 		local tw = tween(scale, 0.2, {Scale = 0})
 		tw.Completed:Connect(function() if not opened then main.Visible = false end end)
 	end
 end
+
+table.insert(connections, UIS.InputBegan:Connect(function(i, gp)
+	if not gp and i.KeyCode == Enum.KeyCode.RightShift and gui.Parent then
+		setOpen(not opened)
+	end
+end))
 
 draggable(header, main)
 draggable(side, main)
@@ -658,8 +730,9 @@ local function tutorial()
 	layer.BackgroundTransparency = 0.55
 	local focus = frame(layer, 0, 0, 100, 100, BG, 16)
 	focus.BackgroundTransparency = 1
-	new("UIStroke", {Color = PURPLE, Thickness = 6}, focus)
+	stroke(focus, PURPLE, 6, 0)
 	local bubble = frame(layer, 500, 180, 650, 180, CARD, 18)
+	stroke(bubble, PURPLE, 1.5, 0.25)
 	local msg = label(bubble, "", 30, 15, 590, 80, 26, WHITE, true)
 	msg.TextWrapped = true
 	local skip = button(bubble, "Passer", 30, 105, 180, 55, SIDE, 12)
@@ -717,8 +790,8 @@ local stageScale = new("UIScale", {Scale = math.min(1, view.Y / 460)}, stage)
 for i, size in ipairs({210, 260}) do
 	local ring = frame(stage, 250, 140, 0, 0, BG, 200)
 	ring.AnchorPoint, ring.BackgroundTransparency = Vector2.new(0.5,0.5), 1
-	local stroke = new("UIStroke", {Color = PURPLE, Thickness = 4}, ring)
-	local g = new("UIGradient", {Transparency = NumberSequence.new(0, 1)}, stroke)
+	local st = stroke(ring, PURPLE, 4, 0)
+	local g = new("UIGradient", {Transparency = NumberSequence.new(0, 1)}, st)
 	tween(ring, 0.8, {Size = UDim2.fromOffset(size, size)}, Enum.EasingStyle.Back)
 	TS:Create(g, TweenInfo.new(0.9 + i * 0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Rotation = i == 1 and 360 or -360}):Play()
 end
@@ -727,7 +800,7 @@ local introAvatar = round(new("ImageLabel", {
 	Position = UDim2.fromOffset(250, 140), AnchorPoint = Vector2.new(0.5, 0.5),
 	Size = UDim2.fromOffset(0, 0), BackgroundColor3 = CARD, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Crop
 }, stage), 75)
-new("UIStroke", {Color = PURPLE, Thickness = 3}, introAvatar)
+stroke(introAvatar, PURPLE, 3, 0)
 setAvatar(introAvatar, localPlayer.UserId, true)
 tween(introAvatar, 0.85, {Size = UDim2.fromOffset(150, 150)}, Enum.EasingStyle.Back).Completed:Wait()
 
