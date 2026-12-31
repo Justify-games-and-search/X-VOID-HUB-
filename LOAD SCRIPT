@@ -103,7 +103,7 @@ label(status, localPlayer.DisplayName, 74, 10, 136, 24, 18, WHITE)
 label(status, "@" .. localPlayer.Name, 74, 34, 136, 20, 14, GREY)
 label(status, "Status : Online", 74, 56, 136, 20, 15, rgb(60,220,130))
 label(status, "ID " .. tostring(localPlayer.UserId), 12, 78, 192, 22, 14, GREY)
-label(side, "X-VOID v1.1", 0, 893, 248, 28, 18, GREY, true)
+label(side, "X-VOID v1.1.2", 0, 893, 248, 28, 18, GREY, true)
 
 local footer = frame(main, 283, 850, 1367, 64, CARD, 16)
 bar(footer, 49, 24, 9, 30, 35, PURPLE)
@@ -187,4 +187,477 @@ for i, g in ipairs(games) do
 	cards[g[1]] = card
 end
 
-local empty = frame(main, 283, 335, 1367,
+local empty = frame(main, 283, 335, 1367, 482, CARD, 18)
+empty.Visible = false
+local emptyText = label(empty, "", 0, 0, 1367, 482, 30, GREY, true)
+
+-- Menu latéral
+local tabs = {"Home", "Scripts", "Games", "Favorites", "Settings", "About"}
+local function icon(p, name)
+	local function box(x, y, w, h, r, c) return frame(p, x, y, w, h, c or WHITE, r) end
+	if name == "Home" then
+		bar(p, 36, 27, 20, 20, 45, WHITE)
+		box(24, 28, 24, 20, 3)
+		box(33, 37, 7, 11, 1, PURPLE2)
+	elseif name == "Scripts" then
+		label(p, "&lt;/&gt;", 8, 0, 56, 68, 24, WHITE, true)
+	elseif name == "Games" then
+		box(19, 24, 34, 21, 10)
+		box(25, 33, 10, 3, 1, SIDE); box(28, 30, 3, 10, 1, SIDE); box(42, 31, 6, 6, 3, SIDE)
+	elseif name == "Favorites" then
+		label(p, "★", 8, 0, 56, 66, 34, WHITE, true)
+	elseif name == "Settings" then
+		for _, r in ipairs({0, 45, 90, 135}) do bar(p, 36, 34, 8, 30, r, WHITE) end
+		box(26, 24, 20, 20, 10); box(32, 30, 8, 8, 4, SIDE)
+	else
+		box(22, 20, 28, 28, 14)
+		label(p, "i", 22, 20, 28, 28, 22, SIDE, true)
+	end
+end
+local navs = {}
+local pages = {}
+for _, n in ipairs({"Scripts", "Settings", "About"}) do
+	pages[n] = frame(empty, 0, 0, 1367, 482, CARD, 18)
+	label(pages[n], n, 30, 20, 600, 40, 30)
+end
+emptyText.Visible = false
+
+-- Features locales (Fly, Speed, Jump, Noclip, Fullbright, Respawn)
+local flyEnabled = false
+local flySpeed = 60
+local noclipEnabled = false
+local fullbrightEnabled = false
+local flyConn, noclipConn
+local flyBV, flyBG
+
+local function getHumanoidAndRoot()
+	local char = localPlayer.Character
+	if not char then return nil, nil end
+	return char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
+end
+
+local function setFly(state)
+	flyEnabled = state
+	local hum, root = getHumanoidAndRoot()
+	if flyConn then flyConn:Disconnect() flyConn = nil end
+	if flyBV then flyBV:Destroy() flyBV = nil end
+	if flyBG then flyBG:Destroy() flyBG = nil end
+
+	if state and hum and root then
+		hum.PlatformStand = true
+		flyBV = Instance.new("BodyVelocity")
+		flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		flyBV.Velocity = Vector3.zero
+		flyBV.Parent = root
+
+		flyBG = Instance.new("BodyGyro")
+		flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+		flyBG.P = 1e4
+		flyBG.CFrame = root.CFrame
+		flyBG.Parent = root
+
+		flyConn = RunService.RenderStepped:Connect(function()
+			local h, r = getHumanoidAndRoot()
+			if not flyEnabled or not h or not r or not flyBV or not flyBG then return end
+			local cam = workspace.CurrentCamera
+			local move = h.MoveDirection
+			local dir = Vector3.zero
+			if move.Magnitude > 0 then
+				dir += cam.CFrame.LookVector * move:Dot(cam.CFrame.LookVector)
+				dir += cam.CFrame.RightVector * move:Dot(cam.CFrame.RightVector)
+			end
+			if UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
+			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0, 1, 0) end
+			if dir.Magnitude > 0 then dir = dir.Unit end
+			flyBV.Velocity = dir * flySpeed
+			flyBG.CFrame = CFrame.lookAt(r.Position, r.Position + cam.CFrame.LookVector)
+		end)
+		info.Text = "Fly activé (" .. tostring(flySpeed) .. " - ZQSD/Stick + Espace/Ctrl)."
+	else
+		if hum then hum.PlatformStand = false end
+		info.Text = "Fly désactivé."
+	end
+end
+
+local function cycleFlySpeed()
+	flySpeed = (flySpeed >= 140) and 60 or (flySpeed + 40)
+	info.Text = "Vitesse Fly : " .. tostring(flySpeed)
+end
+
+local function toggleSpeed()
+	local hum = getHumanoidAndRoot()
+	if not hum then info.Text = "Personnage introuvable." return end
+	hum.WalkSpeed = (hum.WalkSpeed > 25) and 16 or 45
+	info.Text = "WalkSpeed : " .. tostring(hum.WalkSpeed)
+end
+
+local function toggleJump()
+	local hum = getHumanoidAndRoot()
+	if not hum then info.Text = "Personnage introuvable." return end
+	hum.UseJumpPower = true
+	hum.JumpPower = (hum.JumpPower > 70) and 50 or 110
+	info.Text = "JumpPower : " .. tostring(hum.JumpPower)
+end
+
+local function toggleNoclip()
+	noclipEnabled = not noclipEnabled
+	if noclipConn then noclipConn:Disconnect() noclipConn = nil end
+	if noclipEnabled then
+		noclipConn = RunService.Stepped:Connect(function()
+			local char = localPlayer.Character
+			if not char then return end
+			for _, part in ipairs(char:GetDescendants()) do
+				if part:IsA("BasePart") then part.CanCollide = false end
+			end
+		end)
+		info.Text = "Noclip activé."
+	else
+		info.Text = "Noclip désactivé."
+	end
+end
+
+local function toggleFullbright()
+	local Lighting = game:GetService("Lighting")
+	fullbrightEnabled = not fullbrightEnabled
+	if fullbrightEnabled then
+		Lighting.Brightness = 3
+		Lighting.ClockTime = 14
+		Lighting.GlobalShadows = false
+		info.Text = "Fullbright activé."
+	else
+		Lighting.Brightness = 1
+		Lighting.GlobalShadows = true
+		info.Text = "Fullbright désactivé."
+	end
+end
+
+local function respawnPlayer()
+	local hum = getHumanoidAndRoot()
+	if hum then
+		hum.Health = 0
+		info.Text = "Respawn déclenché."
+	end
+end
+
+local scriptItems = {
+	{"Fly (ZQSD + Espace/Ctrl)", "Déplacement aérien fluide avec BodyVelocity.", function() setFly(not flyEnabled) end, "Toggle"},
+	{"Fly Speed (60 / 100 / 140)", "Change la vitesse du Fly à la volée.", cycleFlySpeed, "Cycle"},
+	{"Speed Boost (16 / 45)", "Change la vitesse de marche du joueur.", toggleSpeed, "Execute"},
+	{"High Jump (50 / 110)", "Augmente la puissance de saut.", toggleJump, "Execute"},
+	{"Noclip", "Traverse les murs tant que l'option est active.", toggleNoclip, "Toggle"},
+	{"Fullbright", "Éclaire la carte et désactive les ombres globales.", toggleFullbright, "Toggle"},
+	{"Respawn", "Réinitialise le personnage actuel.", respawnPlayer, "Run"},
+}
+
+local scroll = new("ScrollingFrame", {
+	Position = UDim2.fromOffset(30, 76),
+	Size = UDim2.fromOffset(1307, 382),
+	BackgroundTransparency = 1,
+	ScrollBarThickness = 6,
+	CanvasSize = UDim2.fromOffset(0, #scriptItems * 92)
+}, pages.Scripts)
+
+for i, item in ipairs(scriptItems) do
+	local row = frame(scroll, 0, (i-1) * 90, 1288, 78, BG, 14)
+	label(row, item[1], 22, 10, 780, 30, 21, WHITE)
+	label(row, item[2], 22, 40, 780, 26, 16, GREY)
+	local btn = button(row, item[4], 1105, 14, 160, 50, PURPLE, 12)
+	btn.Activated:Connect(function()
+		item[3]()
+		if item[1]:find("Fly %(") then
+			btn.Text = flyEnabled and "ON (Fly)" or "Toggle"
+		elseif item[1]:find("Fly Speed") then
+			btn.Text = tostring(flySpeed)
+		elseif item[1]:find("Noclip") then
+			btn.Text = noclipEnabled and "ON" or "Toggle"
+		elseif item[1]:find("Fullbright") then
+			btn.Text = fullbrightEnabled and "ON" or "Toggle"
+		end
+	end)
+end
+
+local function option(y, str, action)
+	button(pages.Settings, str, 30, y, 500, 65, PURPLE2, 14).Activated:Connect(action)
+end
+local function resize(factor)
+	fit = math.clamp(fit * factor, 0.2, 1.2)
+	tween(scale, 0.2, {Scale = fit})
+end
+option(85, "Agrandir le menu", function() resize(1.1) end)
+option(165, "Réduire le menu", function() resize(1/1.1) end)
+option(245, "Recentrer le menu", function() tween(main, 0.3, {Position = UDim2.fromScale(0.5,0.5)}) end)
+label(pages.About, "X-VOID v1.1.2\nRoblox Script Hub\n\nProfil actif : " .. localPlayer.DisplayName .. " (@" .. localPlayer.Name .. ")\nTouche le mini logo pour ouvrir ou fermer le menu.", 30, 80, 1300, 220, 23, GREY)
+
+local current = "Home"
+local function refresh()
+	local query, index = box.Text:lower(), 0
+	for _, g in ipairs(games) do
+		local card = cards[g[1]]
+		card.Visible = g[1]:lower():find(query, 1, true) ~= nil and (current ~= "Favorites" or favorites[g[1]] == true)
+		if card.Visible then
+			card.Position = UDim2.fromOffset(283 + (index % 3) * 343, 392 + math.floor(index / 3) * 225)
+			index += 1
+		end
+	end
+	heading.Text = current == "Games" and "All Games" or current == "Favorites" and (index == 0 and "Aucun favori" or "Favorites") or "Popular Games"
+end
+local function select(name)
+	current = name
+	for n, b in pairs(navs) do b.BackgroundTransparency = n == name and 0 or 1 end
+	for n, page in pairs(pages) do page.Visible = n == name end
+	empty.Visible = pages[name] ~= nil
+	home.Visible = pages[name] == nil
+	refresh()
+end
+star.Activated:Connect(function()
+	favorites[selected] = not favorites[selected] or nil
+	star.Text = favorites[selected] and "★" or "☆"
+	refresh()
+end)
+
+for i, name in ipairs(tabs) do
+	local b = button(side, "", 25, 263 + (i-1) * 73, 198, 68, PURPLE2, 14)
+	icon(b, name)
+	label(b, name, 78, 0, 115, 68, 20)
+	b.Activated:Connect(function() select(name) end)
+	navs[name] = b
+end
+select("Home")
+seeAll.Activated:Connect(function() select("Games") end)
+box:GetPropertyChangedSignal("Text"):Connect(function()
+	if pages[current] then select("Home") else refresh() end
+end)
+
+-- Mini logo + ouverture / fermeture
+local mini = button(gui, "", 0, 0, 58, 58, SIDE, 16)
+mini.Position, mini.Visible = UDim2.new(0, 14, 0.3, 0), false
+new("UIStroke", {Color = PURPLE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, mini)
+logo(mini, 29, 29, 32)
+
+local opened = false
+local function setOpen(state)
+	opened = state
+	if state then
+		main.Visible, scale.Scale = true, fit * 0.7
+		tween(scale, 0.35, {Scale = fit}, Enum.EasingStyle.Back)
+	else
+		local tw = tween(scale, 0.2, {Scale = 0})
+		tw.Completed:Connect(function() if not opened then main.Visible = false end end)
+	end
+end
+
+-- Déplacement (souris et tactile)
+local connections = {}
+local function draggable(handle, target, onTap)
+	local input, start, origin, moved
+	handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			input, start, origin, moved = i, i.Position, target.Position, false
+		end
+	end)
+	table.insert(connections, UIS.InputChanged:Connect(function(i)
+		if input and (i == input or i.UserInputType == Enum.UserInputType.MouseMovement) then
+			local d = i.Position - start
+			if d.Magnitude > 8 then moved = true end
+			target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X, origin.Y.Scale, origin.Y.Offset + d.Y)
+		end
+	end))
+	table.insert(connections, UIS.InputEnded:Connect(function(i)
+		if input and (i == input or i.UserInputType == Enum.UserInputType.MouseButton1) then
+			input = nil
+			if onTap and not moved then onTap() end
+		end
+	end))
+end
+draggable(header, main)
+draggable(side, main)
+draggable(mini, mini, function() setOpen(not opened) end)
+
+-- Boutons de fenêtre
+local big = false
+button(main, "—", 1458, 30, 50, 50).Activated:Connect(function() setOpen(false) end)
+button(main, "▢", 1528, 30, 50, 50).Activated:Connect(function()
+	big = not big
+	fit = fit * (big and 1.15 or 1/1.15)
+	tween(scale, 0.2, {Scale = fit})
+end)
+button(main, "✕", 1598, 30, 50, 50).Activated:Connect(function()
+	setFly(false)
+	if noclipConn then noclipConn:Disconnect() end
+	gui:Destroy()
+end)
+gui.Destroying:Connect(function() for _, c in ipairs(connections) do c:Disconnect() end end)
+
+-- Badge X-VOID animé
+local function badge(p, x, y)
+	local holder = frame(p, x, y, 0, 0, BG)
+	holder.BackgroundTransparency = 1
+	local outer = bar(holder, 0, 0, 44, 44, 0, PURPLE)
+	local outer2 = bar(holder, 0, 0, 44, 44, 45, PURPLE2)
+	logo(holder, 0, 0, 24)
+	for _, f in ipairs(holder:GetChildren()) do
+		if f ~= outer and f ~= outer2 and f:IsA("GuiObject") then f.BackgroundColor3 = WHITE end
+	end
+	local spin = TweenInfo.new(4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
+	TS:Create(outer, spin, {Rotation = 360}):Play()
+	TS:Create(outer2, spin, {Rotation = 405}):Play()
+	local s = new("UIScale", {}, holder)
+	TS:Create(s, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Scale = 1.18}):Play()
+	return holder
+end
+badge(main, 735, 202)
+
+-- Effets dynamiques
+for _, o in ipairs(main:GetDescendants()) do
+	if o:IsA("TextButton") then
+		local s = new("UIScale", {}, o)
+		o.MouseEnter:Connect(function() tween(s, 0.15, {Scale = 1.04}) end)
+		o.MouseLeave:Connect(function() tween(s, 0.15, {Scale = 1}) end)
+		o.InputBegan:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then tween(s, 0.1, {Scale = 0.93}) end
+		end)
+		o.InputEnded:Connect(function() tween(s, 0.25, {Scale = 1}, Enum.EasingStyle.Back) end)
+	end
+end
+for _, o in ipairs(main:GetChildren()) do
+	if o:IsA("Frame") and o.Rotation ~= 0 then
+		TS:Create(o, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {BackgroundTransparency = 0.75}):Play()
+	end
+end
+local function cascade()
+	local n = 0
+	for _, g in ipairs(games) do
+		local card = cards[g[1]]
+		local s = card:FindFirstChildOfClass("UIScale")
+		if card.Visible and s then
+			s.Scale = 0
+			task.delay(n * 0.07, function() tween(s, 0.35, {Scale = 1}, Enum.EasingStyle.Back) end)
+			n += 1
+		end
+	end
+end
+for _, b in pairs(navs) do b.Activated:Connect(cascade) end
+
+-- Tutoriel
+local function tutorial()
+	select("Home")
+	local steps = {
+		{0, 250, 248, 440, "Le menu : change de catégorie ici."},
+		{283, 33, 967, 63, "La recherche : tape le nom d'un jeu."},
+		{283, 392, 1004, 425, "Les jeux : touche une carte pour voir ses détails."},
+		{1327, 325, 325, 492, "Le panneau : description, script, favori et Execute."},
+		{283, 850, 1367, 64, "La barre d'état : elle affiche les messages."},
+		{1450, 25, 205, 60, "Réduire, agrandir ou fermer. Le mini logo rouvre le menu."},
+	}
+	local layer = button(main, "", 0, 0, 1670, 940, BG, 24)
+	layer.BackgroundTransparency = 0.55
+	local focus = frame(layer, 0, 0, 100, 100, BG, 16)
+	focus.BackgroundTransparency = 1
+	new("UIStroke", {Color = PURPLE, Thickness = 6}, focus)
+	local bubble = frame(layer, 500, 180, 650, 180, CARD, 18)
+	local msg = label(bubble, "", 30, 15, 590, 80, 26, WHITE, true)
+	msg.TextWrapped = true
+	local skip = button(bubble, "Passer", 30, 105, 180, 55, SIDE, 12)
+	local nextStep = button(bubble, "Suivant", 440, 105, 180, 55, PURPLE, 12)
+	local i = 0
+	local function show()
+		i += 1
+		local t = steps[i]
+		if not t then layer:Destroy() return end
+		msg.Text = i .. "/" .. #steps .. "  " .. t[5]
+		tween(focus, 0.35, {Position = UDim2.fromOffset(t[1], t[2]), Size = UDim2.fromOffset(t[3], t[4])})
+		tween(bubble, 0.35, {Position = UDim2.fromOffset(500, t[2] > 300 and 140 or 450)})
+		nextStep.Text = i == #steps and "Terminer" or "Suivant"
+	end
+	nextStep.Activated:Connect(show)
+	skip.Activated:Connect(function() layer:Destroy() end)
+	show()
+end
+option(325, "Revoir le tutoriel", tutorial)
+
+-- Animation de démarrage (avec avatar/profil au centre)
+local intro = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = BG, BackgroundTransparency = 1, BorderSizePixel = 0}, gui)
+gui.IgnoreGuiInset = true
+pcall(function() gui.ScreenInsets = Enum.ScreenInsets.None end)
+intro.Active = true
+tween(intro, 0.4, {BackgroundTransparency = 0})
+local StarterGui = game:GetService("StarterGui")
+local hidden = {}
+for _, t in ipairs({Enum.CoreGuiType.Chat, Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu}) do
+	if StarterGui:GetCoreGuiEnabled(t) then
+		table.insert(hidden, t)
+		StarterGui:SetCoreGuiEnabled(t, false)
+	end
+end
+pcall(function() StarterGui:SetCore("TopbarEnabled", false) end)
+task.spawn(function()
+	local rnd = Random.new()
+	while intro.Parent do
+		local size = rnd:NextInteger(3, 9)
+		local x = rnd:NextNumber()
+		local dot = frame(intro, 0, 0, size, size, PURPLE, size)
+		dot.Position = UDim2.fromScale(x, 1.02)
+		local tw = tween(dot, rnd:NextNumber(1.2, 2.5), {Position = UDim2.fromScale(x, -0.05), BackgroundTransparency = 0.9}, Enum.EasingStyle.Linear)
+		tw.Completed:Connect(function() dot:Destroy() end)
+		task.wait(0.04)
+	end
+end)
+local stage = frame(intro, 0, 0, 500, 420, BG)
+stage.BackgroundTransparency, stage.AnchorPoint, stage.Position = 1, Vector2.new(0.5,0.5), UDim2.fromScale(0.5,0.5)
+local stageScale = new("UIScale", {Scale = math.min(1, view.Y / 460)}, stage)
+
+local rings = {}
+for i, size in ipairs({210, 260}) do
+	local ring = frame(stage, 250, 140, 0, 0, BG, 200)
+	ring.AnchorPoint, ring.BackgroundTransparency = Vector2.new(0.5,0.5), 1
+	local stroke = new("UIStroke", {Color = PURPLE, Thickness = 4}, ring)
+	local g = new("UIGradient", {Transparency = NumberSequence.new(0, 1)}, stroke)
+	tween(ring, 0.8, {Size = UDim2.fromOffset(size, size)}, Enum.EasingStyle.Back)
+	TS:Create(g, TweenInfo.new(0.9 + i * 0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Rotation = i == 1 and 360 or -360}):Play()
+	rings[i] = ring
+end
+
+local introAvatar = round(new("ImageLabel", {
+	Position = UDim2.fromOffset(250, 140),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(0, 0),
+	BackgroundColor3 = CARD,
+	BorderSizePixel = 0,
+	ScaleType = Enum.ScaleType.Crop
+}, stage), 75)
+new("UIStroke", {Color = PURPLE, Thickness = 3}, introAvatar)
+task.spawn(function()
+	local ok, thumb = pcall(function()
+		return Players:GetUserThumbnailAsync(localPlayer.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size420x420)
+	end)
+	if ok and thumb and introAvatar.Parent then introAvatar.Image = thumb end
+end)
+tween(introAvatar, 0.85, {Size = UDim2.fromOffset(150, 150)}, Enum.EasingStyle.Back).Completed:Wait()
+
+local flash = frame(stage, 250, 140, 20, 20, PURPLE, 400)
+flash.AnchorPoint = Vector2.new(0.5,0.5)
+tween(flash, 0.5, {Size = UDim2.fromOffset(420, 420), BackgroundTransparency = 1})
+
+local title = label(stage, LOGO, 0, 285, 500, 60, 54, WHITE, true)
+title.FontFace, title.TextTransparency = ITALIC, 1
+tween(title, 0.5, {TextTransparency = 0, Position = UDim2.fromOffset(0, 270)})
+badge(stage, 430, 300)
+local percent = label(stage, "0%", 0, 335, 500, 30, 20, GREY, true)
+local track = frame(stage, 100, 378, 300, 6, CARD, 3)
+local fill = frame(track, 0, 0, 0, 6, PURPLE, 3)
+for i = 1, 100 do
+	percent.Text = i .. "%"
+	fill.Size = UDim2.fromOffset(3 * i, 6)
+	task.wait(0.018)
+end
+tween(stageScale, 0.35, {Scale = 0}, Enum.EasingStyle.Back).Completed:Wait()
+intro:Destroy()
+for _, t in ipairs(hidden) do StarterGui:SetCoreGuiEnabled(t, true) end
+pcall(function() StarterGui:SetCore("TopbarEnabled", true) end)
+if gui.Parent then
+	mini.Visible = true
+	setOpen(true)
+	cascade()
+	task.wait(0.8)
+	tutorial()
+end
