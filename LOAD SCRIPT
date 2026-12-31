@@ -10,7 +10,11 @@ local LOGO = '<font color="#7D14FF">X</font>-VOID'
 
 local function new(class, props, parent)
 	local o = Instance.new(class)
-	for k, v in pairs(props) do o[k] = v end
+	for k, v in pairs(props) do
+		if not (k == "BackgroundColor3" and o:IsA("UICorner")) then
+			o[k] = v
+		end
+	end
 	o.Parent = parent
 	return o
 end
@@ -319,7 +323,7 @@ local function badge(p, x, y)
 	local outer2 = bar(holder, 0, 0, 44, 44, 45, PURPLE2)
 	logo(holder, 0, 0, 24)
 	for _, f in ipairs(holder:GetChildren()) do
-		if f ~= outer and f ~= outer2 then f.BackgroundColor3 = WHITE end
+		if f ~= outer and f ~= outer2 and f:IsA("GuiObject") then f.BackgroundColor3 = WHITE end
 	end
 	local spin = TweenInfo.new(4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
 	TS:Create(outer, spin, {Rotation = 360}):Play()
